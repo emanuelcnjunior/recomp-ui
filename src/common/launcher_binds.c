@@ -729,8 +729,14 @@ void launcher_binds_hydrate_snes_pad_names(LauncherModel* m,
         uint32_t instance = m->s.player_gamepad_instance[p];
         int live = 0;
         for (int i = 0; pads && i < pad_count; ++i)
-            if (instance == pads[i].id + 1 && m->s.player_src[p] == 2)
+            if (instance == pads[i].id + 1 && m->s.player_src[p] == 2) {
                 live = 1;
+                m->player_pad_id[p] = pads[i].id;
+                if (!m->s.player_gamepad_guid[p][0])
+                    copy_str(m->s.player_gamepad_guid[p], sizeof(m->s.player_gamepad_guid[p]), pads[i].guid);
+                if (!m->player_pad_name[p][0])
+                    copy_str(m->player_pad_name[p], sizeof(m->player_pad_name[p]), pads[i].name);
+            }
         if (!live) {
             m->s.player_gamepad_instance[p] = 0;
             m->player_pad_id[p] = 0;
