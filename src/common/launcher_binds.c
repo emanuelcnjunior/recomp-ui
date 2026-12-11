@@ -723,45 +723,37 @@ void launcher_binds_hydrate_snes_pad_names(LauncherModel* m,
                                            int pad_count) {
     if (!m || !is_snes_profile(m)) return;
 
-    /* A slot whose source is "gamepad" with no GUID is what a first launch
-     * looks like: config.ini says EnableGamepad, and nothing has ever named a
-     * device. The Input source box then reads the generic placeholder while
-     * the game is in fact about to use a specific controller. Bind the first
-     * live pad no other slot has claimed, so the box names the pad it will
-     * actually play with -- and apply that pad's saved profile, or the console
-     * default deadzone when it has none. One shot: once a GUID is set this
-     * whole block is skipped, so it never fights a later choice. */
-    for (int p = 0; p < 2 && pads; ++p) {
-        if (m->s.player_src[p] != 2 || m->s.player_gamepad_guid[p][0]) continue;
-        for (int i = 0; i < pad_count; ++i) {
-            int taken = 0;
-            if (!pads[i].guid[0]) continue;
-            for (int o = 0; o < 2; ++o)
-                if (o != p && m->s.player_src[o] == 2 &&
-                    !strcmp(m->s.player_gamepad_guid[o], pads[i].guid))
-                    taken = 1;
-            if (taken) continue;
-            launcher_model_set_source(m, p, 2, pads[i].id, pads[i].name,
-                                      pads[i].guid);
-            launcher_binds_apply_snes_pad_profile(m, p + 1);
-            break;
+    int count = launcher_model_visible_player_count(m);
+    /* Preserve live claims first, even when SDL changes enumeration order. */
+    for (int p = 0; p < count; ++p) {
+        uint32_t instance = m->s.player_gamepad_instance[p];
+        int live = 0;
+        for (int i = 0; pads && i < pad_count; ++i)
+            if (instance == pads[i].id + 1 && m->s.player_src[p] == 2)
+                live = 1;
+        if (!live) {
+            m->s.player_gamepad_instance[p] = 0;
+            m->player_pad_id[p] = 0;
         }
     }
-
-    for (int p = 0; p < 2; ++p) {
-        const char* guid = m->s.player_gamepad_guid[p];
-        char name[64];
-        if (m->s.player_src[p] != 2 || !guid[0]) continue;
-        if (snes_profile_get(guid, "Name", name, sizeof(name)) && name[0]) {
-            copy_str(m->player_pad_name[p], sizeof(m->player_pad_name[p]), name);
-            continue;
-        }
-        if (!pads) continue;
-        for (int i = 0; i < pad_count; ++i) {
-            if (pads[i].guid[0] && !strcmp(pads[i].guid, guid)) {
-                copy_str(m->player_pad_name[p], sizeof(m->player_pad_name[p]),
-                         pads[i].name);
-                m->player_pad_id[p] = pads[i].id;
+    /* Resolve saved model preferences before filling unconfigured seats. */
+    for (int saved = 1; saved >= 0; --saved) {
+        for (int p = 0; p < count; ++p) {
+            const char *guid = m->s.player_gamepad_guid[p];
+            if (m->s.player_src[p] != 2 || m->s.player_gamepad_instance[p] ||
+                (guid[0] != 0) != saved) continue;
+            for (int i = 0; pads && i < pad_count; ++i) {
+                if (!pads[i].guid[0] || (saved && strcmp(guid, pads[i].guid))) continue;
+                int claimed = 0;
+                for (int o = 0; o < count; ++o)
+                    if (m->s.player_gamepad_instance[o] == pads[i].id + 1)
+                        claimed = 1;
+                if (claimed) continue;
+                launcher_model_set_source(m, p, 2, pads[i].id, pads[i].name, pads[i].guid);
+                if (!saved) launcher_binds_apply_snes_pad_profile(m, p + 1);
+                char name[64];
+                if (snes_profile_get(pads[i].guid, "Name", name, sizeof(name)) && name[0])
+                    copy_str(m->player_pad_name[p], sizeof(m->player_pad_name[p]), name);
                 break;
             }
         }

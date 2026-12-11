@@ -3415,6 +3415,26 @@ void draw_source_selectables(LauncherModel* m, int p) {
         }
         return;
     }
+    if (snes_prof) {
+        for (int i = 0; i < g_pad_count; ++i) {
+            const auto& pad = g_pads[i];
+            bool claimed = false;
+            for (int o = 0; o < launcher_model_visible_player_count(m); ++o)
+                if (o != p && m->s.player_gamepad_instance[o] == pad.id + 1)
+                    claimed = true;
+            char label[128];
+            std::snprintf(label, sizeof(label), "%s (#%u)", pad.name, (unsigned)pad.id);
+            ImGui::BeginDisabled(claimed);
+            if (ImGui::Selectable(label, m->s.player_gamepad_instance[p] == pad.id + 1)) {
+                launcher_model_set_source(m, p, 2, pad.id, pad.name, pad.guid);
+                launcher_binds_apply_snes_pad_profile(m, p + 1);
+                launcher_binds_refresh(m);
+            }
+            ImGui::EndDisabled();
+        }
+        if (!g_pad_count) ImGui::TextDisabled("%s", ui_text("(no gamepad connected)"));
+        return;
+    }
     // Unified pad list (no duplicates): saved mappings + live devices.
     // Pads already selected on another player are disabled (keyboard is not).
     struct PadOpt {
@@ -3521,13 +3541,6 @@ void draw_source_selectables(LauncherModel* m, int p) {
                 /* Per-GUID store: the labels ARE this controller's mapping, so
                  * selecting a different pad shows a different page. Nothing to
                  * copy into a live file the way SNES has to. */
-                launcher_binds_refresh(m);
-            } else if (snes_prof) {
-                /* Selecting a controller restores the profile saved for it, so
-                 * swapping pads swaps layouts instead of leaving whichever one
-                 * was configured last in [GamepadMap]. Does nothing when that
-                 * GUID has no saved profile. */
-                launcher_binds_apply_snes_pad_profile(m, p + 1);
                 launcher_binds_refresh(m);
             }
         }
@@ -14608,8 +14621,9 @@ bool try_capture(LauncherModel* m, const SDL_Event& ev) {
          * filter keyed on it would have let any pad bind. Resolve the GUID
          * against the live device list here so the rule holds from a restored
          * selection too. */
+        const bool is_snes_capture = cap_prof && cap_prof->id && !strcmp(cap_prof->id, "snes");
         uint32_t want_id = m->player_pad_id[m->cfg_player];
-        if (!want_id && m->s.player_src[m->cfg_player] == 2) {
+        if (!want_id && !is_snes_capture && m->s.player_src[m->cfg_player] == 2) {
             const char* want_guid = m->s.player_gamepad_guid[m->cfg_player];
             if (want_guid[0]) {
                 for (int i = 0; i < g_pad_count; ++i) {
@@ -14636,7 +14650,7 @@ bool try_capture(LauncherModel* m, const SDL_Event& ev) {
              * additionally refuses when its selection has not resolved to a
              * live device, because the binding would otherwise be written
              * against the wrong profile. */
-            if (!want_id) return !guid_store;
+            if (!want_id) return !guid_store && !is_snes_capture;
             return which == want_id;
         };
         auto try_clear_release_wait = [&](uint32_t which) {

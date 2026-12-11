@@ -178,6 +178,19 @@ int main(int argc, char** argv) {
     launcher_model_set_deadzone(&m, 0, 7);
     expect(m.s.deadzone[0] == 7, "and takes any whole percent between");
 
+    make_model(&m);
+    memcpy(pads[1].guid, pads[0].guid, sizeof(pads[1].guid));
+    launcher_binds_hydrate_snes_pad_names(&m, pads, 2);
+    expect(m.player_pad_id[0] == 7 && m.player_pad_id[1] == 9, "distinct identical pads");
+    launcher_binds_hydrate_snes_pad_names(&m, pads + 1, 1);
+    expect(!m.s.player_gamepad_instance[0] && m.player_pad_id[1] == 9, "disconnect");
+    pads[0].id = 12;
+    launcher_binds_hydrate_snes_pad_names(&m, pads, 2);
+    expect(m.player_pad_id[0] == 12 && m.player_pad_id[1] == 9, "reconnect");
+    launcher_model_set_source(&m, 0, 1, 0, NULL, NULL);
+    launcher_binds_hydrate_snes_pad_names(&m, pads, 2);
+    expect(!m.s.player_gamepad_instance[0] && m.player_pad_id[1] == 9, "keyboard and pad");
+
     remove(cfg);
     if (fails) { fprintf(stderr, "%d failure(s)\n", fails); return 1; }
     puts("snes_pad_defaults_test: ok");
