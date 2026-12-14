@@ -5687,6 +5687,52 @@ void draw_credits(LauncherModel* m, const LauncherTheme& th) {
     end_panel();
 }
 
+#if defined(LNG_SDL3)
+// SNES profiles store positions as A/B/X/Y, independent of the physical pad.
+static bool snes_pad_chip(SDL_Gamepad* pad, const char* token, float width) {
+    SDL_GamepadButton button;
+    if (!pad || !token[0] || token[1])
+        return ImGui::Button(token, ImVec2(width, 0));
+    switch (token[0]) {
+    case 'A': case 'a': button = SDL_GAMEPAD_BUTTON_SOUTH; break;
+    case 'B': case 'b': button = SDL_GAMEPAD_BUTTON_EAST; break;
+    case 'X': case 'x': button = SDL_GAMEPAD_BUTTON_WEST; break;
+    case 'Y': case 'y': button = SDL_GAMEPAD_BUTTON_NORTH; break;
+    default: return ImGui::Button(token, ImVec2(width, 0));
+    }
+    const auto label = SDL_GetGamepadButtonLabel(pad, button);
+    if (label != SDL_GAMEPAD_BUTTON_LABEL_CROSS && label != SDL_GAMEPAD_BUTTON_LABEL_CIRCLE &&
+        label != SDL_GAMEPAD_BUTTON_LABEL_SQUARE && label != SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE)
+        return ImGui::Button(token, ImVec2(width, 0));
+
+    const bool clicked = ImGui::Button("##face", ImVec2(width, 0));
+    if (!ImGui::IsItemVisible()) return clicked;
+    const ImVec2 c = ImGui::GetItemRectMin();
+    const ImVec2 size = ImGui::GetItemRectSize();
+    const float x = c.x + size.x * 0.5f, y = c.y + size.y * 0.5f;
+    const float r = ImGui::GetFontSize() * 0.37f, stroke = r * 0.28f;
+    const ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    switch (label) {
+    case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
+        draw->AddLine({x-r,y-r}, {x+r,y+r}, ink, stroke);
+        draw->AddLine({x-r,y+r}, {x+r,y-r}, ink, stroke);
+        break;
+    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
+        draw->AddCircle({x,y}, r, ink, 0, stroke);
+        break;
+    case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
+        draw->AddRect({x-r,y-r}, {x+r,y+r}, ink, 0, 0, stroke);
+        break;
+    case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
+        draw->AddTriangle({x,y-r}, {x+r,y+r}, {x-r,y+r}, ink, stroke);
+        break;
+    default: break;
+    }
+    return clicked;
+}
+#endif
+
 /* Draw a bind row's LABEL and leave the cursor at `label_col_w` from the start
  * of this table cell, ready for the bind chip.
  *
@@ -6515,6 +6561,10 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
         // player on a controller was shown the KEYBOARD row and Auto Map
         // listened for keys, so pressing the controller did nothing at all.
         const bool pad_src = has_pad && m->s.player_src[p] == 2;
+#if defined(LNG_SDL3)
+        SDL_Gamepad* snes_pad = cfg_snes && pad_src && m->player_pad_id[p]
+            ? SDL_GetGamepadFromID(m->player_pad_id[p]) : nullptr;
+#endif
 
         // Heading uses accent2 so each console's title tints in ITS logo colour
         // (N64 blue; single-accent consoles set accent2 == accent).
@@ -6633,7 +6683,12 @@ void draw_controller_config_view(LauncherModel* m, const LauncherTheme& th) {
                         : (m->pad_binds[p][b][0]
                             ? m->pad_binds[p][b] : "(unbound)");
                     if (cap_pad) ImGui::PushStyleColor(ImGuiCol_Button, col(th.accent));
-                    if (ImGui::Button(cap_pad ? "[ press a button... ]" : pl, ImVec2(chip_w, 0)))
+                    const char* caption = cap_pad ? "[ press a button... ]" : pl;
+#if defined(LNG_SDL3)
+                    if (snes_pad_chip(snes_pad, caption, chip_w))
+#else
+                    if (ImGui::Button(caption, ImVec2(chip_w, 0)))
+#endif
                         launcher_model_begin_pad_capture(m, b);
                     if (cap_pad) ImGui::PopStyleColor();
                     ImGui::PopID();
